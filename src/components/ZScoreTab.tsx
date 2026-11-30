@@ -10,6 +10,7 @@ import {
   fmtZ,
   zBand,
   zSessionsToCsv,
+  zSessionsToBbddCsv,
   type ZBand,
   type ZPlayerSummary,
   type ZSession,
@@ -398,6 +399,53 @@ function ZSummaryTable({
 
 // ─── Tabla detallada (BBDD FATIGA-CARGA) ──────────────────────────────────────
 
+/** Número con formato español: miles con punto y decimales con coma */
+function fmtEs(v: number, decimals = 0): string {
+  const [int, dec] = Math.abs(v).toFixed(decimals).split(".");
+  const miles = int.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${v < 0 ? "−" : ""}${miles}${dec ? `,${dec}` : ""}`;
+}
+
+/** Columnas de la tabla detallada, agrupadas: sesión → fatiga → carga */
+const DETAIL_GROUPS: {
+  name: string;
+  cols: { h: string; tip?: string; left?: boolean }[];
+}[] = [
+  {
+    name: "Sesión",
+    cols: [
+      { h: "Fecha", left: true },
+      { h: "Sesión", tip: "M = mañana · M-T / T = tarde", left: true },
+      { h: "Tipo", left: true },
+      { h: "Jugador", left: true },
+      {
+        h: "Tiempo (min)",
+        tip: "Duración de la sesión o minutos jugados en partido (* sin minutos: se usa la duración)",
+      },
+    ],
+  },
+  {
+    name: "Fatiga",
+    cols: [
+      { h: "Fatiga", tip: "Respuesta del jugador (1–10)" },
+      { h: "Fatiga ind. (UA)", tip: "Fatiga individual = Fatiga × Tiempo (min)" },
+      { h: "Z fatiga", tip: "Z-score de la fatiga (1–10) respecto al equipo en esa sesión" },
+    ],
+  },
+  {
+    name: "Carga",
+    cols: [
+      { h: "RPE", tip: "Intensidad percibida (1–10)" },
+      { h: "Carga ind. (UA)", tip: "Carga individual = RPE × Tiempo (min)" },
+      { h: "Z carga", tip: "Z-score de la carga individual respecto al equipo en esa sesión" },
+    ],
+  },
+];
+/** Primera columna de cada grupo (borde izquierdo marcado) */
+const GROUP_START = new Set([5, 8]);
+/** Índice de la columna Jugador (fija al hacer scroll horizontal) */
+const PLAYER_COL = 3;
+
 function ZDetailTable({
   zSessions,
   players,
@@ -409,18 +457,21 @@ function ZDetailTable({
 }) {
   const [open, setOpen] = useState(false);
 
-  function exportCsv() {
-    const csv = zSessionsToCsv(zSessions, players);
+  function exportCsv(kind: "tabla" | "bbdd") {
+    const csv =
+      kind === "tabla"
+        ? zSessionsToCsv(zSessions, players)
+        : zSessionsToBbddCsv(zSessions, players);
     const safe = callUpName.replace(/\s+/g, "_").replace(/[\\/:*?"<>|]/g, "");
     downloadBlob(
       new Blob([csv], { type: "text/csv;charset=utf-8" }),
-      `BBDD_Fatiga_Carga_${safe}.csv`,
+      kind === "tabla" ? `Tabla_detallada_${safe}.csv` : `BBDD_Fatiga_Carga_${safe}.csv`,
     );
   }
 
-  const fecha = (iso: string, dl: string) => {
+  const fecha = (iso: string) => {
     const [y, m, d] = iso.split("-");
-    return `${d}/${m}/${y}${dl ? ` ${dl}` : ""}`;
+    return `${d}/${m}/${y}`;
   };
   const zCell = (z: number | null) => {
     const band = zBand(z);
@@ -432,10 +483,24 @@ function ZDetailTable({
       </span>
     );
   };
+  const minutos = (v: number) => fmtEs(v, Number.isInteger(v) ? 0 : 2);
+  const ua = (v: number) => fmtEs(v, Number.isInteger(v) ? 0 : 1);
+
+  /** Clases de cada celda según su columna: alineación, separación de grupo y columna fija */
+  const cls = (i: number, extra = "", bg = "bg-card") => {
+    const col = DETAIL_GROUPS.flatMap((g) => g.cols)[i];
+    return [
+      "px-3 py-1 whitespace-nowrap",
+      col.left ? "text-left" : "text-right tabular-nums",
+      GROUP_START.has(i) ? "border-l-2 border-l-border" : "",
+      i === PLAYER_COL ? `sticky left-0 z-10 ${bg} shadow-[1px_0_0_var(--border)]` : "",
+      extra,
+    ].join(" ");
+  };
 
   return (
     <section className="rounded-lg border bg-card overflow-hidden">
-      <div className="flex items-center justify-between px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
@@ -445,36 +510,48 @@ function ZDetailTable({
           {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
           Tabla detallada (BBDD Fatiga-Carga)
         </button>
-        <button
-          type="button"
-          onClick={exportCsv}
-          className="text-xs flex items-center gap-1.5 px-3 py-1.5 rounded-md border hover:bg-accent"
-        >
-          <Download className="size-3.5" /> Exportar CSV
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => exportCsv("tabla")}
+            className="text-xs flex items-center gap-1.5 px-3 py-1.5 rounded-md border hover:bg-accent"
+            title="Mismas columnas y orden que la tabla"
+          >
+            <Download className="size-3.5" /> Exportar CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => exportCsv("bbdd")}
+            className="text-xs flex items-center gap-1.5 px-3 py-1.5 rounded-md border hover:bg-accent"
+            title="Columnas y orden de la hoja BBDD FATIGA-CARGA del Excel, para pegarlo allí"
+          >
+            <Download className="size-3.5" /> CSV formato hoja BBDD
+          </button>
+        </div>
       </div>
       {open && (
         <div className="overflow-x-auto border-t">
           <table className="w-full text-[11px]">
-            <thead className="bg-muted/40 text-muted-foreground">
-              <tr>
-                {[
-                  "Fecha",
-                  "Tipo sesión",
-                  "Jugador",
-                  "RPE",
-                  "Tiempo (min)",
-                  "Fatiga",
-                  "Carga sesión",
-                  "Carga individual",
-                  "Z-score fatiga",
-                  "Z-score carga",
-                ].map((h, i) => (
+            <thead className="bg-muted text-muted-foreground">
+              <tr className="text-[10px] uppercase tracking-wide">
+                {DETAIL_GROUPS.map((g, gi) => (
                   <th
-                    key={h}
-                    className={`px-3 py-2 font-medium whitespace-nowrap ${i < 3 ? "text-left" : "text-right"}`}
+                    key={g.name}
+                    colSpan={g.cols.length}
+                    className={`px-3 pt-2 pb-1 font-semibold text-center ${gi > 0 ? "border-l-2 border-l-border" : ""}`}
                   >
-                    {h}
+                    {g.name}
+                  </th>
+                ))}
+              </tr>
+              <tr>
+                {DETAIL_GROUPS.flatMap((g) => g.cols).map((c, i) => (
+                  <th
+                    key={c.h}
+                    title={c.tip}
+                    className={cls(i, `py-2 font-medium ${c.tip ? "cursor-help" : ""}`, "bg-muted")}
+                  >
+                    {c.h}
                   </th>
                 ))}
               </tr>
@@ -485,44 +562,40 @@ function ZDetailTable({
                 return [
                   ...rows.map((r) => (
                     <tr key={`${s.sessionId}-${r.jugador}`} className="border-t">
-                      <td className="px-3 py-1 tabular-nums whitespace-nowrap">
-                        {fecha(s.date, s.dayLabel)}
-                      </td>
-                      <td className="px-3 py-1">{s.type}</td>
-                      <td className="px-3 py-1 font-medium">{r.jugador}</td>
-                      <td className="px-3 py-1 text-right tabular-nums">{r.rpe}</td>
-                      <td className="px-3 py-1 text-right tabular-nums">
-                        {fmtNum(r.tiempo, Number.isInteger(r.tiempo) ? 0 : 2)}
+                      <td className={cls(0)}>{fecha(s.date)}</td>
+                      <td className={cls(1)}>{s.dayLabel || "—"}</td>
+                      <td className={cls(2)}>{s.type}</td>
+                      <td className={cls(3, "font-medium")}>{r.jugador}</td>
+                      <td className={cls(4)}>
+                        {minutos(r.tiempo)}
                         {r.sinMinutos && (
                           <sup title="Sin minutos jugados: se usa la duración">*</sup>
                         )}
                       </td>
-                      <td className="px-3 py-1 text-right tabular-nums">{r.fatiga}</td>
-                      <td className="px-3 py-1 text-right tabular-nums text-muted-foreground">
-                        {fmtNum(s.cargaSesion)}
-                      </td>
-                      <td className="px-3 py-1 text-right tabular-nums">
-                        {fmtNum(r.cargaIndividual)}
-                      </td>
-                      <td className="px-3 py-1 text-right tabular-nums">{zCell(r.zFatiga)}</td>
-                      <td className="px-3 py-1 text-right tabular-nums">{zCell(r.zCarga)}</td>
+                      <td className={cls(5)}>{r.fatiga}</td>
+                      <td className={cls(6)}>{ua(r.fatigaIndividual)}</td>
+                      <td className={cls(7)}>{zCell(r.zFatiga)}</td>
+                      <td className={cls(8)}>{r.rpe}</td>
+                      <td className={cls(9)}>{ua(r.cargaIndividual)}</td>
+                      <td className={cls(10)}>{zCell(r.zCarga)}</td>
                     </tr>
                   )),
-                  <tr key={`${s.sessionId}-prom`} className="border-t bg-muted/30 font-semibold">
-                    <td className="px-3 py-1 tabular-nums whitespace-nowrap">
-                      {fecha(s.date, s.dayLabel)}
-                    </td>
-                    <td className="px-3 py-1">{s.type}</td>
-                    <td className="px-3 py-1">PROMEDIO</td>
-                    <td className="px-3 py-1 text-right tabular-nums">{fmtNum(s.mediaRpe, 1)}</td>
-                    <td className="px-3 py-1 text-right tabular-nums">{s.duration}</td>
-                    <td className="px-3 py-1 text-right tabular-nums">
-                      {fmtNum(s.mediaFatiga, 1)}
-                    </td>
-                    <td className="px-3 py-1 text-right tabular-nums">{fmtNum(s.cargaSesion)}</td>
-                    <td className="px-3 py-1 text-right tabular-nums">{fmtNum(s.cargaSesion)}</td>
-                    <td className="px-3 py-1" />
-                    <td className="px-3 py-1" />
+                  <tr
+                    key={`${s.sessionId}-prom`}
+                    className="border-t bg-muted font-semibold"
+                    title="Media del equipo en esta sesión"
+                  >
+                    <td className={cls(0, "", "bg-muted")}>{fecha(s.date)}</td>
+                    <td className={cls(1, "", "bg-muted")}>{s.dayLabel || "—"}</td>
+                    <td className={cls(2, "", "bg-muted")}>{s.type}</td>
+                    <td className={cls(3, "", "bg-muted")}>PROMEDIO</td>
+                    <td className={cls(4, "", "bg-muted")}>{minutos(s.duration)}</td>
+                    <td className={cls(5, "", "bg-muted")}>{fmtEs(s.mediaFatiga, 1)}</td>
+                    <td className={cls(6, "", "bg-muted")}>{fmtEs(s.fatigaSesion)}</td>
+                    <td className={cls(7, "", "bg-muted")} />
+                    <td className={cls(8, "", "bg-muted")}>{fmtEs(s.mediaRpe, 1)}</td>
+                    <td className={cls(9, "", "bg-muted")}>{fmtEs(s.cargaSesion)}</td>
+                    <td className={cls(10, "", "bg-muted")} />
                   </tr>,
                 ];
               })}

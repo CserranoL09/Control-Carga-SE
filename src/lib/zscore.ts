@@ -23,6 +23,8 @@ export interface ZRow {
   /** Minutos usados para la carga (duración o minutos jugados) */
   tiempo: number;
   cargaIndividual: number;
+  /** Fatiga × tiempo (UA), con el mismo tiempo que la carga individual */
+  fatigaIndividual: number;
   zFatiga: number | null;
   zCarga: number | null;
   /** Partido sin minutos registrados para el jugador: se usó la duración */
@@ -42,6 +44,8 @@ export interface ZSession {
   mediaFatiga: number;
   /** Carga sesión = media de las cargas individuales */
   cargaSesion: number;
+  /** Fatiga sesión = media de las fatigas individuales (fatiga × tiempo) */
+  fatigaSesion: number;
   sdFatiga: number;
   sdCarga: number;
   /** false si hay menos de MIN_RESPONSES_FOR_Z respuestas */
@@ -101,6 +105,7 @@ export function calcZSessions(
           fatiga,
           tiempo,
           cargaIndividual: rpe * tiempo,
+          fatigaIndividual: fatiga * tiempo,
           sinMinutos: isMatch && !played,
         };
       });
@@ -132,6 +137,7 @@ export function calcZSessions(
         mediaRpe: mean(base.map((r) => r.rpe)),
         mediaFatiga,
         cargaSesion,
+        fatigaSesion: mean(base.map((r) => r.fatigaIndividual)),
         sdFatiga,
         sdCarga,
         hasZ,
@@ -185,8 +191,78 @@ export function zBand(z: number | null): ZBand | null {
   return "muy-alto";
 }
 
-/** CSV con separador ";" y coma decimal (Excel en español) */
+/** Columnas de la tabla detallada, en el mismo orden que en pantalla */
+export const Z_DETAIL_COLUMNS = [
+  "Fecha",
+  "Sesión",
+  "Tipo",
+  "Jugador",
+  "Tiempo (min)",
+  "Fatiga (1-10)",
+  "Fatiga individual (Fatiga x tiempo)",
+  "Z-score fatiga",
+  "RPE (1-10)",
+  "Carga individual (RPE x tiempo)",
+  "Z-score carga",
+];
+
+const csvCell = (v: string) => (/[;"\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+const fechaDMY = (iso: string) => {
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y}`;
+};
+
+/**
+ * CSV de la tabla detallada (mismas columnas y orden que en pantalla), con separador
+ * ";" y coma decimal para abrirlo en Excel en español. Sin separador de miles, para
+ * que Excel lo lea como número.
+ */
 export function zSessionsToCsv(zSessions: ZSession[], players?: string[]): string {
+  const lines = [Z_DETAIL_COLUMNS.join(";")];
+  for (const s of zSessions) {
+    const rows = players ? s.rows.filter((r) => players.includes(r.jugador)) : s.rows;
+    const head = [fechaDMY(s.date), s.dayLabel, s.type];
+    for (const r of rows) {
+      lines.push(
+        [
+          ...head,
+          r.jugador,
+          fmtNum(r.tiempo, Number.isInteger(r.tiempo) ? 0 : 2),
+          fmtNum(r.fatiga),
+          fmtNum(r.fatigaIndividual, Number.isInteger(r.fatigaIndividual) ? 0 : 1),
+          r.zFatiga === null ? "" : fmtZ(r.zFatiga),
+          fmtNum(r.rpe),
+          fmtNum(r.cargaIndividual, Number.isInteger(r.cargaIndividual) ? 0 : 1),
+          r.zCarga === null ? "" : fmtZ(r.zCarga),
+        ]
+          .map(csvCell)
+          .join(";"),
+      );
+    }
+    lines.push(
+      [
+        ...head,
+        "PROMEDIO",
+        fmtNum(s.duration),
+        fmtNum(s.mediaFatiga, 1),
+        fmtNum(s.fatigaSesion),
+        "",
+        fmtNum(s.mediaRpe, 1),
+        fmtNum(s.cargaSesion),
+        "",
+      ]
+        .map(csvCell)
+        .join(";"),
+    );
+  }
+  return "\uFEFF" + lines.join("\r\n");
+}
+
+/**
+ * CSV con las columnas y el orden de la hoja "BBDD FATIGA-CARGA" del Excel, para
+ * pegarlo allí sin cambios. Separador ";" y coma decimal (Excel en español).
+ */
+export function zSessionsToBbddCsv(zSessions: ZSession[], players?: string[]): string {
   const header = [
     "FECHA",
     "TIPO SESION",
