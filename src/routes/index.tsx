@@ -1,5 +1,20 @@
-import { Link } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { CallUpFilters } from "@/components/CallUpFilters";
+import {
+  availableYears,
+  filterCallUps,
+  filtersFromUrl,
+  filtersToUrl,
+  groupCallUps,
+  hasUrlFilters,
+  loadStoredFilters,
+  saveStoredFilters,
+  sessionCounts,
+  sortCallUps,
+  DEFAULT_FILTERS,
+  type CallUpFilterState,
+} from "@/lib/callup-filters";
 import { AppLayout } from "@/components/AppLayout";
 import { ArrowRight, Calendar, MapPin, RefreshCw, Plus, Trash2 } from "lucide-react";
 import {
@@ -32,7 +47,28 @@ export default function Convocatorias() {
     document.title = "Convocatorias · SE-FS Load";
   }, []);
 
-  const { callUps, loading, refresh } = useCallUps();
+  const { callUps, sessions, loading, refresh } = useCallUps();
+
+  // Filtros: la URL manda; si no trae ninguno, los últimos usados en este navegador
+  const [params, setParams] = useSearchParams();
+  const [filters, setFilters] = useState<CallUpFilterState>(() =>
+    hasUrlFilters(params) ? filtersFromUrl(params) : loadStoredFilters(),
+  );
+  const changeFilters = useCallback((f: CallUpFilterState) => setFilters(f), []);
+  useEffect(() => {
+    saveStoredFilters(filters);
+    const next = filtersToUrl(filters);
+    if (next.toString() !== params.toString()) setParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters]);
+
+  const nSesiones = useMemo(() => sessionCounts(sessions), [sessions]);
+  const years = useMemo(() => availableYears(callUps), [callUps]);
+  const visibles = useMemo(
+    () => sortCallUps(filterCallUps(callUps, filters), filters, nSesiones),
+    [callUps, filters, nSesiones],
+  );
+  const groups = useMemo(() => groupCallUps(visibles, filters), [visibles, filters]);
 
   return (
     <AppLayout>
@@ -65,11 +101,50 @@ export default function Convocatorias() {
             No hay convocatorias. Crea una con el botón superior.
           </div>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {callUps.map((c) => (
-              <CallUpCard key={c.id} callUp={c} onDeleted={refresh} onUpdated={refresh} />
-            ))}
-          </div>
+          <>
+            <CallUpFilters
+              value={filters}
+              onChange={changeFilters}
+              years={years}
+              total={callUps.length}
+              shown={visibles.length}
+            />
+            {visibles.length === 0 ? (
+              <div className="text-center py-16 text-muted-foreground text-sm space-y-3">
+                <p>Ninguna convocatoria coincide con los filtros</p>
+                <button
+                  onClick={() => setFilters(DEFAULT_FILTERS)}
+                  className="px-3 py-1.5 rounded-md border text-foreground hover:bg-muted"
+                >
+                  Limpiar filtros
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-6">
+                {groups.map((g, i) => (
+                  <section key={`${g.title ?? "todas"}-${i}`} aria-label={g.title ?? undefined}>
+                    {g.title && (
+                      <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3">
+                        {g.title}
+                      </h2>
+                    )}
+                    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                      {g.items.map((c) => (
+                        <CallUpCard
+                          key={c.id}
+                          callUp={c}
+                          sesiones={nSesiones.get(c.id) ?? 0}
+                          destacar={filters.fijarEnCurso && c.status === "En curso"}
+                          onDeleted={refresh}
+                          onUpdated={refresh}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
     </AppLayout>
@@ -80,10 +155,14 @@ export default function Convocatorias() {
 
 function CallUpCard({
   callUp,
+  sesiones,
+  destacar,
   onDeleted,
   onUpdated,
 }: {
   callUp: StoredCallUp;
+  sesiones: number;
+  destacar: boolean;
   onDeleted: () => void;
   onUpdated: () => void;
 }) {
@@ -119,7 +198,11 @@ function CallUpCard({
     ) + 1;
 
   return (
-    <div className="rounded-lg border bg-card p-5 hover:border-primary/60 transition-colors group relative">
+    <div
+      className={`rounded-lg border bg-card p-5 hover:border-primary/60 transition-colors group relative ${
+        destacar ? "border-[color:var(--success)]/60 ring-1 ring-[color:var(--success)]/30" : ""
+      }`}
+    >
       <div className="flex items-center justify-between">
         <button
           onClick={toggleStatus}
@@ -160,7 +243,15 @@ function CallUpCard({
         <div className="mt-4 pt-4 border-t grid grid-cols-2 gap-3 text-xs">
           <div>
             <div className="text-muted-foreground">Duración</div>
-            <div className="text-base font-semibold tabular-nums">{days} días</div>
+            <div className="text-base font-semibold tabular-nums">
+              {days} días
+              {sesiones > 0 && (
+                <span className="text-xs font-normal text-muted-foreground">
+                  {" "}
+                  · {sesiones} sesiones
+                </span>
+              )}
+            </div>
           </div>
           <div>
             <div className="text-muted-foreground">Datos</div>
