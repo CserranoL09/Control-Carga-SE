@@ -28,6 +28,7 @@ import { onReconnect } from "@/lib/offline";
 
 export function useCallUps() {
   const [callUps, setCallUps] = useState<StoredCallUp[]>([]);
+  const [sessions, setSessions] = useState<StoredSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,8 +36,9 @@ export function useCallUps() {
     setLoading(true);
     setError(null);
     try {
-      const { callUps: data } = await fetchAllData();
+      const { callUps: data, sessions: ses } = await fetchAllData();
       setCallUps(data);
+      setSessions(ses);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -51,7 +53,7 @@ export function useCallUps() {
   // Al volver la conexión, recargar los datos
   useEffect(() => onReconnect(() => refresh()), [refresh]);
 
-  return { callUps, loading, error, refresh };
+  return { callUps, sessions, loading, error, refresh };
 }
 
 // ─── Hook: dashboard de una convocatoria ──────────────────────────────────────
@@ -189,7 +191,11 @@ export function useCallUpDashboard(callUpId: string | undefined): CallUpDashboar
         setMinutesSupported(data.minutesSupported);
 
         // Recuperación: solo los días de la convocatoria
-        setRecovery(cu ? data.recovery.filter((r) => r.fecha >= cu.startDate && r.fecha <= cu.endDate) : data.recovery);
+        setRecovery(
+          cu
+            ? data.recovery.filter((r) => r.fecha >= cu.startDate && r.fecha <= cu.endDate)
+            : data.recovery,
+        );
         setRecoverySupported(data.recoverySupported);
 
         // Notas del cuerpo técnico de esta convocatoria
@@ -199,8 +205,15 @@ export function useCallUpDashboard(callUpId: string | undefined): CallUpDashboar
         setResponses(prepareResponses(allResponses, cu));
         hasData.current = true;
         const ms = Math.round(performance.now() - t0);
-        setLastSync({ at: Date.now(), ms, fromCache: data.fromCache, serverTimes: data.serverTimes });
-        console.info(`[sync] convocatoria cargada en ${ms} ms${data.fromCache ? " (caché del Apps Script)" : ""}`);
+        setLastSync({
+          at: Date.now(),
+          ms,
+          fromCache: data.fromCache,
+          serverTimes: data.serverTimes,
+        });
+        console.info(
+          `[sync] convocatoria cargada en ${ms} ms${data.fromCache ? " (caché del Apps Script)" : ""}`,
+        );
       } catch (e) {
         if (my !== seq.current) return;
         // Con datos en pantalla se mantienen y se avisa; sin datos, error
@@ -252,7 +265,19 @@ export function useCallUpDashboard(callUpId: string | undefined): CallUpDashboar
       notes,
       notesSupported,
     });
-  }, [callUpId, callUp, sessions, responses, minutes, minutesSupported, recovery, recoverySupported, notes, notesSupported, lastSync]);
+  }, [
+    callUpId,
+    callUp,
+    sessions,
+    responses,
+    minutes,
+    minutesSupported,
+    recovery,
+    recoverySupported,
+    notes,
+    notesSupported,
+    lastSync,
+  ]);
 
   /** Sustituye las respuestas por las que devuelve el Apps Script tras guardar en bloque */
   const applyServerResponses = useCallback(
@@ -277,28 +302,32 @@ export function useCallUpDashboard(callUpId: string | undefined): CallUpDashboar
     calcPlayerCallUpMetrics(jugador, sessions, responses),
   );
 
-  const updateResponseLocally = useCallback((jugador: string, fecha: string, fatigue: number | null, rpe: number | null) => {
-    setResponses((prev) => {
-      const idx = prev.findIndex((r) => r.jugador.trim().toUpperCase() === jugador.trim().toUpperCase() && r.fecha === fecha);
-      if (fatigue === null || rpe === null) {
-        if (idx !== -1) {
-          return prev.filter((_, i) => i !== idx);
-        }
-        return prev;
-      } else {
-        if (idx !== -1) {
-          return prev.map((r, i) => i === idx ? { ...r, fatigue, rpe } : r);
+  const updateResponseLocally = useCallback(
+    (jugador: string, fecha: string, fatigue: number | null, rpe: number | null) => {
+      setResponses((prev) => {
+        const idx = prev.findIndex(
+          (r) =>
+            r.jugador.trim().toUpperCase() === jugador.trim().toUpperCase() && r.fecha === fecha,
+        );
+        if (fatigue === null || rpe === null) {
+          if (idx !== -1) {
+            return prev.filter((_, i) => i !== idx);
+          }
+          return prev;
         } else {
-          return [...prev, { timestamp: new Date().toISOString(), jugador, fatigue, rpe, fecha }];
+          if (idx !== -1) {
+            return prev.map((r, i) => (i === idx ? { ...r, fatigue, rpe } : r));
+          } else {
+            return [...prev, { timestamp: new Date().toISOString(), jugador, fatigue, rpe, fecha }];
+          }
         }
-      }
-    });
-  }, []);
+      });
+    },
+    [],
+  );
 
   const updateSessionLocally = useCallback((sessionId: string, duration: number) => {
-    setSessions((prev) =>
-      prev.map((s) => (s.id === sessionId ? { ...s, duration } : s))
-    );
+    setSessions((prev) => prev.map((s) => (s.id === sessionId ? { ...s, duration } : s)));
   }, []);
 
   return {
