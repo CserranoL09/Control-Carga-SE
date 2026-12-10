@@ -53,7 +53,12 @@ export function HistoricImport() {
     setConfirmImport(false);
     try {
       const [r, d] = await Promise.all([fetchHistoricSheets(), fetchAllData({ fresh: true })]);
-      const app = { callUps: d.callUps, sessions: d.sessions, minutes: d.minutes, responses: d.responses ?? [] };
+      const app = {
+        callUps: d.callUps,
+        sessions: d.sessions,
+        minutes: d.minutes,
+        responses: d.responses ?? [],
+      };
       setRaw(r);
       setAppData(app);
       build(r, app, formato);
@@ -72,14 +77,29 @@ export function HistoricImport() {
       const p = buildHistoricProposal(raw, appData, f);
       p.convocatorias = p.convocatorias.map((c) => {
         const e = editado.get(c.id);
-        return e ? { ...c, nombre: e.nombre, sede: e.sede, fechaInicio: e.fechaInicio, fechaFin: e.fechaFin, sesiones: e.sesiones } : c;
+        return e
+          ? {
+              ...c,
+              nombre: e.nombre,
+              sede: e.sede,
+              fechaInicio: e.fechaInicio,
+              fechaFin: e.fechaFin,
+              sesiones: e.sesiones,
+            }
+          : c;
       });
       setProp(p);
     }
   };
 
   const edit = (id: string, patch: Partial<HistCallUp>) =>
-    setProp((p) => p && { ...p, convocatorias: p.convocatorias.map((c) => (c.id === id ? { ...c, ...patch } : c)) });
+    setProp(
+      (p) =>
+        p && {
+          ...p,
+          convocatorias: p.convocatorias.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+        },
+    );
 
   const editDur = (cid: string, sid: string, dur: number) =>
     setProp(
@@ -88,7 +108,10 @@ export function HistoricImport() {
           ...p,
           convocatorias: p.convocatorias.map((c) =>
             c.id === cid
-              ? { ...c, sesiones: c.sesiones.map((s) => (s.id === sid ? { ...s, duracion: dur } : s)) }
+              ? {
+                  ...c,
+                  sesiones: c.sesiones.map((s) => (s.id === sid ? { ...s, duracion: dur } : s)),
+                }
               : c,
           ),
         },
@@ -98,10 +121,14 @@ export function HistoricImport() {
   const errores = elegidas.flatMap((c) => {
     const e: string[] = [];
     if (!c.nombre.trim()) e.push(`Convocatoria ${c.num}: falta el nombre`);
-    if (!c.fechaInicio || !c.fechaFin || c.fechaInicio > c.fechaFin) e.push(`Convocatoria ${c.num}: fechas no válidas`);
+    if (!c.fechaInicio || !c.fechaFin || c.fechaInicio > c.fechaFin)
+      e.push(`Convocatoria ${c.num}: fechas no válidas`);
     return e;
   });
-  const sinDuracion = elegidas.reduce((n, c) => n + c.sesiones.filter((s) => !s.existente && !s.duracion).length, 0);
+  const sinDuracion = elegidas.reduce(
+    (n, c) => n + c.sesiones.filter((s) => !s.existente && !s.duracion).length,
+    0,
+  );
   const huerfanas = prop?.huerfanas ?? [];
 
   const importar = async () => {
@@ -115,7 +142,12 @@ export function HistoricImport() {
       toast.success(`Importadas ${elegidas.length} convocatorias`);
       // Vuelve a analizar: las importadas aparecen ya como "en la app"
       const d = await fetchAllData({ fresh: true });
-      const app = { callUps: d.callUps, sessions: d.sessions, minutes: d.minutes, responses: d.responses ?? [] };
+      const app = {
+        callUps: d.callUps,
+        sessions: d.sessions,
+        minutes: d.minutes,
+        responses: d.responses ?? [],
+      };
       setAppData(app);
       if (raw) build(raw, app, formato);
     } catch (e) {
@@ -136,7 +168,12 @@ export function HistoricImport() {
       setResult(null);
       if (raw) {
         const d = await fetchAllData({ fresh: true });
-        const app = { callUps: d.callUps, sessions: d.sessions, minutes: d.minutes, responses: d.responses ?? [] };
+        const app = {
+          callUps: d.callUps,
+          sessions: d.sessions,
+          minutes: d.minutes,
+          responses: d.responses ?? [],
+        };
         setAppData(app);
         build(raw, app, formato);
       }
@@ -152,9 +189,9 @@ export function HistoricImport() {
       <div>
         <h3 className="text-sm font-medium">Importar convocatorias históricas</h3>
         <p className="text-xs text-muted-foreground mt-1">
-          Lee las hojas CONTROL DE FATIGA, BBDD PARTIDOS y BBDD FATIGA-CARGA (no se modifican) y da de alta las
-          convocatorias ya finalizadas con sus sesiones y minutos de partido. Las respuestas del formulario no se
-          tocan: se enlazan solas por fecha.
+          Lee las hojas CONTROL DE FATIGA, BBDD PARTIDOS y BBDD FATIGA-CARGA (no se modifican) y da
+          de alta las convocatorias ya finalizadas con sus sesiones y minutos de partido. Las
+          respuestas del formulario no se tocan: se enlazan solas por fecha.
         </p>
       </div>
 
@@ -230,11 +267,17 @@ export function HistoricImport() {
                             onChange={(e) => edit(c.id, { sede: e.target.value })}
                             className="w-full border rounded px-1.5 py-1 bg-background"
                           />
-                          {off && <div className="text-muted-foreground">Ya está en la app: {c.yaEnApp}</div>}
+                          {off && (
+                            <div className="text-muted-foreground">
+                              Ya está en la app: {c.yaEnApp}
+                            </div>
+                          )}
                           {c.partidos.length > 0 && (
                             <div className="text-muted-foreground">
                               Partidos:{" "}
-                              {c.partidos.map((p) => `${fmtDate(p.fecha)}${p.rival ? " " + p.rival : ""}`).join(" · ")}
+                              {c.partidos
+                                .map((p) => `${fmtDate(p.fecha)}${p.rival ? " " + p.rival : ""}`)
+                                .join(" · ")}
                             </div>
                           )}
                           {c.avisos.map((a) => (
@@ -289,7 +332,9 @@ export function HistoricImport() {
                                     value={s.duracion}
                                     disabled={off || s.existente}
                                     aria-label={`Duración ${s.fecha} ${s.diaLabel}`}
-                                    onChange={(e) => editDur(c.id, s.id, Math.max(0, Number(e.target.value) || 0))}
+                                    onChange={(e) =>
+                                      editDur(c.id, s.id, Math.max(0, Number(e.target.value) || 0))
+                                    }
                                     className={`w-14 border rounded px-1 py-0.5 bg-background text-right ${
                                       !s.duracion ? "border-amber-500" : ""
                                     }`}
@@ -316,10 +361,13 @@ export function HistoricImport() {
                   checked={borrarHuerfanas}
                   onChange={(e) => setBorrarHuerfanas(e.target.checked)}
                 />
-                Borrar {huerfanas.length} sesiones sin convocatoria (su convocatoria se borró y no se ven en la app)
+                Borrar {huerfanas.length} sesiones sin convocatoria (su convocatoria se borró y no
+                se ven en la app)
               </label>
               <p className="text-muted-foreground pl-6">
-                {huerfanas.map((h) => `${fmtDate(h.fecha)} ${h.diaLabel} ${h.tipo} ${h.duracion} min`).join(" · ")}
+                {huerfanas
+                  .map((h) => `${fmtDate(h.fecha)} ${h.diaLabel} ${h.tipo} ${h.duracion} min`)
+                  .join(" · ")}
               </p>
             </div>
           )}
@@ -343,9 +391,11 @@ export function HistoricImport() {
               <>
                 <span className="text-xs">
                   Se crearán {elegidas.length} convocatorias,{" "}
-                  {elegidas.reduce((n, c) => n + c.sesiones.filter((s) => !s.existente).length, 0)} sesiones y{" "}
-                  {elegidas.reduce((n, c) => n + c.minutos.length, 0)} filas de minutos
-                  {borrarHuerfanas && huerfanas.length ? `, y se borrarán ${huerfanas.length} sesiones sin convocatoria` : ""}
+                  {elegidas.reduce((n, c) => n + c.sesiones.filter((s) => !s.existente).length, 0)}{" "}
+                  sesiones y {elegidas.reduce((n, c) => n + c.minutos.length, 0)} filas de minutos
+                  {borrarHuerfanas && huerfanas.length
+                    ? `, y se borrarán ${huerfanas.length} sesiones sin convocatoria`
+                    : ""}
                   .{sinDuracion ? ` ${sinDuracion} sesiones van con 0 minutos.` : ""}
                 </span>
                 <button
@@ -363,9 +413,13 @@ export function HistoricImport() {
           </div>
 
           {result && (
-            <p className="text-xs rounded bg-green-50 text-green-800 px-2 py-1" data-testid="historic-result">
-              Hecho: {result.convocatorias.creadas} convocatorias creadas ({result.convocatorias.actualizadas}{" "}
-              actualizadas), {result.sesiones.creadas} sesiones, {result.minutos.creadas} filas de minutos
+            <p
+              className="text-xs rounded bg-green-50 text-green-800 px-2 py-1"
+              data-testid="historic-result"
+            >
+              Hecho: {result.convocatorias.creadas} convocatorias creadas (
+              {result.convocatorias.actualizadas} actualizadas), {result.sesiones.creadas} sesiones,{" "}
+              {result.minutos.creadas} filas de minutos
               {result.borradas ? ` y ${result.borradas} sesiones sin convocatoria borradas` : ""}.
             </p>
           )}
@@ -374,14 +428,17 @@ export function HistoricImport() {
 
       <div className="border-t pt-3 flex flex-wrap items-center gap-3">
         {!confirmUndo ? (
-          <button onClick={() => setConfirmUndo(true)} className="text-xs underline text-muted-foreground">
+          <button
+            onClick={() => setConfirmUndo(true)}
+            className="text-xs underline text-muted-foreground"
+          >
             Deshacer importación…
           </button>
         ) : (
           <>
             <span className="text-xs">
-              Se borrarán solo las convocatorias, sesiones y minutos creados por la importación. Lo demás no se toca
-              (las sesiones sin convocatoria borradas no vuelven).
+              Se borrarán solo las convocatorias, sesiones y minutos creados por la importación. Lo
+              demás no se toca (las sesiones sin convocatoria borradas no vuelven).
             </span>
             <button
               onClick={deshacer}

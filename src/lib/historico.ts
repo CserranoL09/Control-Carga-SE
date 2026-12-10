@@ -112,7 +112,10 @@ export function parseExcelDate(v: Cell): { iso: string; label: string; fixed: bo
 }
 
 /** minutos.segundos → minutos decimales (14.3 → 14,5). null si no es válido */
-export function mmssToMinutes(v: Cell, formato: MinutesFormat = "mmss"): { min: number; dudoso: boolean } | null {
+export function mmssToMinutes(
+  v: Cell,
+  formato: MinutesFormat = "mmss",
+): { min: number; dudoso: boolean } | null {
   const n = typeof v === "number" ? v : Number(String(v ?? "").replace(",", "."));
   if (!Number.isFinite(n) || n <= 0) return null;
   if (formato === "decimal") return { min: Math.round(n * 100) / 100, dudoso: false };
@@ -122,12 +125,21 @@ export function mmssToMinutes(v: Cell, formato: MinutesFormat = "mmss"): { min: 
   return { min: Math.round((entero + seg / 60) * 100) / 100, dudoso: false };
 }
 
-const titleCase = (s: string) =>
-  s.toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
+const titleCase = (s: string) => s.toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
 
 const MESES = [
-  "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-  "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+  "Enero",
+  "Febrero",
+  "Marzo",
+  "Abril",
+  "Mayo",
+  "Junio",
+  "Julio",
+  "Agosto",
+  "Septiembre",
+  "Octubre",
+  "Noviembre",
+  "Diciembre",
 ];
 
 function tipoPartido(t?: string) {
@@ -218,7 +230,9 @@ export function buildHistoricProposal(
     for (let c = j + 1; c < end; c++) {
       const f = parseExcelDate(rows[3]?.[c]);
       if (!f) continue;
-      const tipo = String(rows[5]?.[c] ?? "").trim().toUpperCase();
+      const tipo = String(rows[5]?.[c] ?? "")
+        .trim()
+        .toUpperCase();
       if (!tipo || tipo === "LIBRE") continue;
       const label = f.label;
       const key = `${f.iso}|${label}`;
@@ -260,7 +274,9 @@ export function buildHistoricProposal(
         reusaId = true;
         reused.add(id);
         for (const s of sesiones) {
-          const o = huerf.find((x) => x.date === s.fecha && (x.dayLabel || "").toUpperCase() === s.diaLabel);
+          const o = huerf.find(
+            (x) => x.date === s.fecha && (x.dayLabel || "").toUpperCase() === s.diaLabel,
+          );
           if (o) {
             s.id = o.id;
             s.existente = true;
@@ -275,7 +291,11 @@ export function buildHistoricProposal(
     // Partidos, rivales y minutos
     const partidosC = sesiones
       .filter((s) => s.tipo === "PARTIDO")
-      .map((s) => ({ fecha: s.fecha, rival: partidos.get(s.fecha)?.rival, tipo: partidos.get(s.fecha)?.tipo }));
+      .map((s) => ({
+        fecha: s.fecha,
+        rival: partidos.get(s.fecha)?.rival,
+        tipo: partidos.get(s.fecha)?.tipo,
+      }));
     const minutos: HistMinute[] = [];
     let dudosos = 0;
     let largos = 0;
@@ -311,7 +331,10 @@ export function buildHistoricProposal(
         ...new Set(
           (resp.get(s.fecha) ?? [])
             .map((r) => r.jugador.trim())
-            .filter((j) => !minutos.some((m) => m.sesionId === s.id && normName(m.jugador) === normName(j))),
+            .filter(
+              (j) =>
+                !minutos.some((m) => m.sesionId === s.id && normName(m.jugador) === normName(j)),
+            ),
         ),
       ];
       if (sinMin.length && minutos.some((m) => m.sesionId === s.id))
