@@ -16,6 +16,8 @@ const SHEET_CALLUPS   = "Convocatorias";              // Hoja de convocatorias
 const SHEET_SESSIONS  = "Sesiones";                   // Hoja de sesiones
 const SHEET_MINUTES   = "Minutos";                    // Hoja de minutos de juego (se crea sola)
 const MINUTES_HEADERS = ["id", "convocatoriaId", "sesionId", "fecha", "jugador", "minutos", "minutos1", "minutos2"];
+const SHEET_PLAYERS   = "Jugadores";                  // Fichas de jugadores con foto (se crea sola)
+const PLAYER_HEADERS  = ["id", "nombre", "alias", "posicion", "dorsal", "club", "fechaNacimiento", "activo", "foto", "fotoActualizada", "notas", "actualizado"];
 const SHEET_NOTES     = "Notas";                      // Observaciones del cuerpo técnico (se crea sola)
 const NOTES_HEADERS   = ["id", "convocatoriaId", "jugador", "orden", "titulo", "texto", "enInforme", "actualizado"];
 
@@ -76,6 +78,8 @@ function doGet(e) {
 
   // Hojas del Excel para importar convocatorias históricas (solo lectura, sin caché)
   if (p.solo === "historico") return jsonResponse({ ok: true, historico: readHistoric_() });
+  // Fichas de jugadores CON fotos (la app las pide aparte y las guarda en caché)
+  if (p.solo === "jugadores") return jsonResponse({ ok: true, players: readPlayers_(true) });
   const key = "get:" + dataVersion_() + ":" + (conv || "todo");
 
   // Copia en caché (5 min, se invalida al guardar cualquier cosa). "Sincronizar" pide fresh=1.
@@ -114,6 +118,7 @@ function buildPayload_(conv) {
   const recovery = readRecovery().filter(function (r) { return inRange(r.fecha); }); lap("recuperacion");
   const responsesSheet = getResponsesSheet();
   const responses = readResponses(responsesSheet).filter(function (r) { return inRange(r.fecha); }); lap("respuestas");
+  const players = readPlayers_(false); lap("jugadores");
 
   return {
     ok: true,
@@ -123,6 +128,7 @@ function buildPayload_(conv) {
     notes: notes,
     recovery: recovery,
     responses: responses,
+    players: players,
     responsesSheetName: responsesSheet ? responsesSheet.getName() : null,
     convocatoria: cu ? conv : null,
     generado: new Date().toISOString(),
@@ -300,6 +306,39 @@ function doPost(e) {
       });
       return jsonResponse({ ok: true, actualizado: actualizado });
     }
+  }
+
+  // 4b. Fichas de jugadores: data = una ficha o { rows: [...] }. Borrar = marcar inactivo.
+  if (entity === "player") {
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(20000)) return jsonResponse({ ok: false, error: "La hoja está ocupada con otro guardado. Inténtalo de nuevo." });
+    try {
+      const sheet = getOrCreateSheet(SHEET_PLAYERS, PLAYER_HEADERS);
+      ensureHeaders_(sheet, PLAYER_HEADERS);
+      const rows = (data && data.rows) || (data ? [data] : []);
+      const now = new Date().toISOString();
+      if (action === "delete") {
+        const r = bulkUpsert_(sheet, rows.map(function (x) { return { id: x.id, activo: "no", actualizado: now }; }), ["id"]);
+        return jsonResponse({ ok: true, resumen: r });
+      }
+      if (action === "upsert") {
+        const clean = [];
+        for (let i = 0; i < rows.length; i++) {
+          const x = rows[i];
+          if (!x || !x.id || !String(x.nombre || "").trim()) return jsonResponse({ ok: false, error: "Falta el id o el nombre del jugador" });
+          if (x.foto && String(x.foto).length > 49000) return jsonResponse({ ok: false, error: "La foto de " + x.nombre + " es demasiado grande" });
+          const o = {};
+          PLAYER_HEADERS.forEach(function (h) { if (x[h] !== undefined) o[h] = x[h]; });
+          if (x.foto !== undefined) o.fotoActualizada = x.foto ? now : "";
+          o.actualizado = now;
+          clean.push(o);
+        }
+        return jsonResponse({ ok: true, resumen: bulkUpsert_(sheet, clean, ["id", "dorsal", "fechaNacimiento", "fotoActualizada", "actualizado"]) });
+      }
+    } finally {
+      lock.releaseLock();
+    }
+    return jsonResponse({ ok: false, error: "Acción no reconocida: " + action });
   }
 
   // 5. Importar / deshacer convocatorias históricas (Ajustes → Importar convocatorias)
@@ -974,4 +1013,23 @@ function undoHistoric_() {
       ? deleteWhere_(callUps, function (o) { return isHist(o.id) || String(o.notas || "").indexOf(HIST_MARK) !== -1; })
       : 0
   };
+}
+
+
+// ─── Jugadores ────────────────────────────────────────────────────────────────
+
+/** Añade al final las columnas que falten (por si la pestaña se creó con una versión anterior) */
+function ensureHeaders_(sheet, headers) {
+  const lc = Math.max(sheet.getLastColumn(), 1);
+  const have = sheet.getRange(1, 1, 1, lc).getValues()[0].map(String);
+  const missing = headers.filter(function (h) { return have.indexOf(h) === -1; });
+  if (missing.length) sheet.getRange(1, have.filter(String).length + 1, 1, missing.length).setValues([missing]);
+}
+
+/** Fichas de jugadores. Sin `withPhotos` no se envía la foto (solo cuándo cambió). */
+function readPlayers_(withPhotos) {
+  return sheetToObjects(SHEET_PLAYERS).map(function (p) {
+    if (!withPhotos) p.foto = "";
+    return p;
+  });
 }

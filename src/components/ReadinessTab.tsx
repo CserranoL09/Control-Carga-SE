@@ -22,6 +22,7 @@ import type { SessionMetrics } from "@/lib/metrics";
 import type { StoredMinutes, StoredRecovery } from "@/lib/store";
 import { buildRecovery, normName } from "@/lib/recovery";
 import { getPlayerPhoto } from "@/lib/player-photos";
+import { usePlayerRegistry } from "@/lib/player-registry";
 import { downloadBlob } from "@/lib/pdf-export";
 import {
   calcReadiness,
@@ -470,6 +471,7 @@ export function ReadinessTab({
 
 function PlayerReadinessCard({ entry: e }: { entry: ReadinessEntry }) {
   const [photoFailed, setPhotoFailed] = useState(false);
+  usePlayerRegistry(); // se vuelve a pintar cuando llega o cambia la foto
   const photo = getPlayerPhoto(e.jugador);
   const info = SEMAFORO_INFO[e.semaforo];
   const initials = e.jugador

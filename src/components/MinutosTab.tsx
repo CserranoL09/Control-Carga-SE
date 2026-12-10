@@ -11,6 +11,7 @@ import {
 } from "@/lib/store";
 import { formatMinutes, parseMinutesInput } from "@/lib/minutes";
 import { getPlayerPhoto } from "@/lib/player-photos";
+import { usePlayerRegistry } from "@/lib/player-registry";
 import { NONE, PlayerMultiSelect } from "@/components/dashboard/PlayerMultiSelect";
 import { MinutosImageImport, type ImportEntry } from "@/components/MinutosImageImport";
 import {
@@ -935,6 +936,7 @@ export function MinutosTab({
 
 function PlayerPhoto({ name, size = 28 }: { name: string; size?: number }) {
   const [failed, setFailed] = useState(false);
+  usePlayerRegistry(); // se vuelve a pintar cuando llega o cambia la foto
   const src = getPlayerPhoto(name);
   const initials = name
     .split(/\s+/)

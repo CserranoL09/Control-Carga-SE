@@ -1,3 +1,4 @@
+import { resolvePlayer } from "@/lib/player-registry";
 import { useParams, Link } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { AppLayout } from "@/components/AppLayout";
@@ -1654,7 +1655,11 @@ function PlayerCard({
         ? "moderado"
         : "optimo";
 
-  const dbPlayer = allPlayers.find((x) => normalizeName(x.name) === normalizeName(p.jugador));
+  // Posición: primero la ficha de la pestaña Jugadores
+  const ficha = resolvePlayer(p.jugador);
+  const dbPlayer = ficha?.position
+    ? { position: ficha.position }
+    : allPlayers.find((x) => normalizeName(x.name) === normalizeName(p.jugador));
 
   const { id: callUpId } = useParams<{ id: string }>();
   const mins = playerMinutesSummary(p.jugador, minutes);

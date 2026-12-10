@@ -8,6 +8,13 @@
  * Hoja "Sesiones":      id | convocatoriaId | fecha | diaLabel | tipo | duracion
  */
 
+import {
+  setRegistryPlayers,
+  syncPhotos,
+  toScriptPlayer,
+  upsertRegistryPlayer,
+  type StoredPlayer,
+} from "./player-registry";
 import { parseToIsoDate, formatDateShort } from "./date-utils";
 import { getAppsScriptUrl } from "./config";
 import { fetchAppsScriptJson, isOffline, OFFLINE_SAVE_MSG } from "./offline";
@@ -204,7 +211,12 @@ async function apiGetUrl(url: string): Promise<AllData> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const data = await fetchAppsScriptJson<Record<string, any>>(url);
   console.timeEnd(label);
-  if (data.tiempos) console.info("[sync] tiempos en el Apps Script (ms):", data.tiempos, data.desdeCache ? "(caché)" : "");
+  if (data.tiempos)
+    console.info(
+      "[sync] tiempos en el Apps Script (ms):",
+      data.tiempos,
+      data.desdeCache ? "(caché)" : "",
+    );
 
   const callUps: StoredCallUp[] = (data.callUps ?? [])
     .map((r: Record<string, string>) => ({
@@ -275,6 +287,9 @@ async function apiGetUrl(url: string): Promise<AllData> {
 
   const responses = Array.isArray(data.responses) ? mapScriptResponses(data.responses) : null;
 
+  // Fichas de jugadores (sin fotos; las fotos se piden aparte solo si cambiaron)
+  setRegistryPlayers(data.players);
+
   return {
     callUps,
     sessions,
@@ -292,7 +307,15 @@ async function apiGetUrl(url: string): Promise<AllData> {
 
 async function apiPost(
   action: "upsert" | "delete" | "batch" | "importar" | "deshacer",
-  entity: "callup" | "session" | "response" | "responses" | "minutes" | "note" | "historico",
+  entity:
+    | "callup"
+    | "session"
+    | "response"
+    | "responses"
+    | "minutes"
+    | "note"
+    | "historico"
+    | "player",
   data: object,
 ): Promise<Record<string, unknown>> {
   // Sin conexión no se envía nada (nunca se encola ni se reintenta solo)
@@ -314,6 +337,29 @@ async function apiPost(
 
 export async function fetchAllData(opts: FetchOptions = {}): Promise<AllData> {
   return apiGet(opts);
+}
+
+// ─── Fichas de jugadores ──────────────────────────────────────────────────────
+
+/**
+ * Crea o actualiza fichas. `foto`: data URL nueva, "" para quitarla, undefined para no tocarla.
+ * Tras guardar, la ficha se ve al momento en toda la app.
+ */
+export async function savePlayers(rows: { player: StoredPlayer; foto?: string }[]): Promise<void> {
+  if (!rows.length) return;
+  await apiPost("upsert", "player", { rows: rows.map((r) => toScriptPlayer(r.player, r.foto)) });
+  const now = new Date().toISOString();
+  for (const r of rows) {
+    const p = r.foto === undefined ? r.player : { ...r.player, photoUpdated: r.foto ? now : "" };
+    upsertRegistryPlayer(p, r.foto === undefined ? undefined : r.foto || null);
+  }
+  void syncPhotos(rows.some((r) => r.foto));
+}
+
+/** Desactiva (no borra) una ficha */
+export async function deactivatePlayer(p: StoredPlayer): Promise<void> {
+  await apiPost("delete", "player", { rows: [{ id: p.id }] });
+  upsertRegistryPlayer({ ...p, active: false });
 }
 
 // ─── Importar convocatorias históricas ────────────────────────────────────────
@@ -345,7 +391,11 @@ export async function importHistoric(payload: object): Promise<HistoricImportRes
   return res.resumen as HistoricImportResult;
 }
 
-export async function undoHistoricImport(): Promise<{ convocatorias: number; sesiones: number; minutos: number }> {
+export async function undoHistoricImport(): Promise<{
+  convocatorias: number;
+  sesiones: number;
+  minutos: number;
+}> {
   const res = await apiPost("deshacer", "historico", {});
   return res.resumen as { convocatorias: number; sesiones: number; minutos: number };
 }
