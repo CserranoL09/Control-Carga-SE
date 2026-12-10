@@ -73,6 +73,9 @@ function doGet(e) {
   const p = (e && e.parameter) || {};
   const conv = String(p.convocatoria || "");
   const fresh = p.fresh === "1";
+
+  // Hojas del Excel para importar convocatorias históricas (solo lectura, sin caché)
+  if (p.solo === "historico") return jsonResponse({ ok: true, historico: readHistoric_() });
   const key = "get:" + dataVersion_() + ":" + (conv || "todo");
 
   // Copia en caché (5 min, se invalida al guardar cualquier cosa). "Sincronizar" pide fresh=1.
@@ -297,6 +300,19 @@ function doPost(e) {
       });
       return jsonResponse({ ok: true, actualizado: actualizado });
     }
+  }
+
+  // 5. Importar / deshacer convocatorias históricas (Ajustes → Importar convocatorias)
+  if (entity === "historico") {
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(30000)) return jsonResponse({ ok: false, error: "La hoja está ocupada con otro guardado. Inténtalo de nuevo." });
+    try {
+      if (action === "importar") return jsonResponse({ ok: true, resumen: importHistoric_(data || {}) });
+      if (action === "deshacer") return jsonResponse({ ok: true, resumen: undoHistoric_() });
+    } finally {
+      lock.releaseLock();
+    }
+    return jsonResponse({ ok: false, error: "Acción no reconocida: " + action });
   }
 
   if (entity !== "callup" && entity !== "session") {
@@ -838,4 +854,124 @@ function batchResponses_(sheet, rows) {
   // 3. Filas nuevas, todas de una vez al final
   if (appends.length) sheet.getRange(sheet.getLastRow() + 1, 1, appends.length, width).setValues(appends);
   return results;
+}
+
+
+// ─── Histórico: lectura del Excel e importación ───────────────────────────────
+
+/** Marca en "notas" de las convocatorias creadas por la importación */
+const HIST_MARK = "[importado del Excel]";
+
+/**
+ * Valores de las hojas del Excel que se usan para importar (no se modifican).
+ * Las fechas se pasan a "aaaa-mm-dd" con la zona horaria de la HOJA (así no se
+ * corren de día) y el resto tal cual.
+ */
+function readHistoric_() {
+  const tz = SS.getSpreadsheetTimeZone();
+  const conv = function (v) { return v instanceof Date ? Utilities.formatDate(v, tz, "yyyy-MM-dd") : v; };
+  const grab = function (name, maxRows, maxCols) {
+    const sh = SS.getSheetByName(name);
+    if (!sh) return null;
+    const lr = Math.min(sh.getLastRow(), maxRows || sh.getLastRow());
+    const lc = Math.min(sh.getLastColumn(), maxCols || sh.getLastColumn());
+    if (lr < 1 || lc < 1) return [];
+    return sh.getRange(1, 1, lr, lc).getValues().map(function (r) { return r.map(conv); });
+  };
+  return {
+    control: grab("CONTROL DE FATIGA", 80),
+    partidos: grab("BBDD PARTIDOS", null, 18),
+    bbdd: grab("BBDD FATIGA-CARGA", null, 6)
+  };
+}
+
+/**
+ * Crea o actualiza filas por "id" con una lectura y como mucho dos escrituras
+ * (filas existentes de una vez y filas nuevas de una vez). `textCols`: columnas
+ * que se guardan como texto (ids y fechas) para que Sheets no las convierta.
+ */
+function bulkUpsert_(sheet, objs, textCols) {
+  const values = sheet.getDataRange().getValues();
+  const headers = values[0].map(String);
+  const idCol = headers.indexOf("id");
+  const index = {};
+  for (let i = 1; i < values.length; i++) index[String(values[i][idCol])] = i;
+  const appends = [];
+  let updated = 0;
+  objs.forEach(function (o) {
+    const i = index[String(o.id)];
+    if (i !== undefined) {
+      values[i] = headers.map(function (h, k) { return o[h] !== undefined ? o[h] : values[i][k]; });
+      updated++;
+    } else {
+      index[String(o.id)] = -1;
+      appends.push(headers.map(function (h) { return o[h] !== undefined ? o[h] : ""; }));
+    }
+  });
+  const fmt = function (startRow, n) {
+    (textCols || []).forEach(function (h) {
+      const c = headers.indexOf(h);
+      if (c !== -1 && n > 0) sheet.getRange(startRow, c + 1, n, 1).setNumberFormat("@");
+    });
+  };
+  if (updated && values.length > 1) {
+    fmt(2, values.length - 1);
+    sheet.getRange(2, 1, values.length - 1, headers.length).setValues(values.slice(1));
+  }
+  if (appends.length) {
+    const start = sheet.getLastRow() + 1;
+    fmt(start, appends.length);
+    sheet.getRange(start, 1, appends.length, headers.length).setValues(appends);
+  }
+  return { creadas: appends.length, actualizadas: updated };
+}
+
+/** Borra las filas cuyo id cumple `pred` (de abajo hacia arriba). Devuelve cuántas. */
+function deleteWhere_(sheet, pred) {
+  const values = sheet.getDataRange().getValues();
+  const headers = values[0].map(String);
+  let n = 0;
+  for (let i = values.length - 1; i >= 1; i--) {
+    const o = {};
+    headers.forEach(function (h, k) { o[h] = String(values[i][k]); });
+    if (o.id && pred(o)) { sheet.deleteRow(i + 1); n++; }
+  }
+  return n;
+}
+
+/**
+ * data: { convocatorias:[…], sesiones:[…], minutos:[…], borrarSesiones:[ids] }.
+ * Ids fijos: repetir la importación actualiza en lugar de duplicar.
+ */
+function importHistoric_(data) {
+  const callUps = getOrCreateSheet(SHEET_CALLUPS, ["id", "nombre", "fechaInicio", "fechaFin", "sede", "estado", "notas"]);
+  const sessions = getOrCreateSheet(SHEET_SESSIONS, ["id", "convocatoriaId", "fecha", "diaLabel", "tipo", "duracion"]);
+  const minutes = getMinutesSheet();
+  const r = {};
+  r.convocatorias = bulkUpsert_(callUps, data.convocatorias || [], ["id", "fechaInicio", "fechaFin"]);
+  r.sesiones = bulkUpsert_(sessions, data.sesiones || [], ["id", "convocatoriaId", "fecha", "diaLabel"]);
+  r.minutos = bulkUpsert_(minutes, data.minutos || [], ["id", "convocatoriaId", "sesionId", "fecha", "jugador"]);
+  // Sesiones huérfanas: solo se borran si de verdad no tienen convocatoria
+  const borrar = {};
+  (data.borrarSesiones || []).forEach(function (id) { borrar[String(id)] = true; });
+  const existentes = {};
+  sheetToObjects(SHEET_CALLUPS).forEach(function (c) { existentes[c.id] = true; });
+  r.borradas = deleteWhere_(sessions, function (o) { return borrar[o.id] && !existentes[o.convocatoriaId]; });
+  if (r.borradas) r.minutosBorrados = deleteWhere_(minutes, function (o) { return borrar[o.sesionId]; });
+  return r;
+}
+
+/** Quita todo lo creado por la importación (ids "hist-" y convocatorias marcadas) */
+function undoHistoric_() {
+  const callUps = SS.getSheetByName(SHEET_CALLUPS);
+  const sessions = SS.getSheetByName(SHEET_SESSIONS);
+  const minutes = SS.getSheetByName(SHEET_MINUTES);
+  const isHist = function (id) { return String(id).indexOf("hist-") === 0; };
+  return {
+    minutos: minutes ? deleteWhere_(minutes, function (o) { return isHist(o.id); }) : 0,
+    sesiones: sessions ? deleteWhere_(sessions, function (o) { return isHist(o.id); }) : 0,
+    convocatorias: callUps
+      ? deleteWhere_(callUps, function (o) { return isHist(o.id) || String(o.notas || "").indexOf(HIST_MARK) !== -1; })
+      : 0
+  };
 }

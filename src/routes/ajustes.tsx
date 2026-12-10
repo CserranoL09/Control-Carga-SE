@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AppLayout } from "@/components/AppLayout";
 import { AppInfoSettings } from "@/components/pwa/PwaUi";
+import { HistoricImport } from "@/components/HistoricImport";
 import { getLoadThresholds, saveLoadThresholds } from "@/lib/store";
 import {
   DEFAULT_READINESS_CONFIG,
@@ -426,6 +427,11 @@ export default function Ajustes() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* ── Importar convocatorias históricas (más ancho: tabla) ─────────────── */}
+      <div className="px-8 pb-8 max-w-5xl">
+        <HistoricImport />
       </div>
     </AppLayout>
   );

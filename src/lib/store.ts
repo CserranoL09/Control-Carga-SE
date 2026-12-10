@@ -291,8 +291,8 @@ async function apiGetUrl(url: string): Promise<AllData> {
 }
 
 async function apiPost(
-  action: "upsert" | "delete" | "batch",
-  entity: "callup" | "session" | "response" | "responses" | "minutes" | "note",
+  action: "upsert" | "delete" | "batch" | "importar" | "deshacer",
+  entity: "callup" | "session" | "response" | "responses" | "minutes" | "note" | "historico",
   data: object,
 ): Promise<Record<string, unknown>> {
   // Sin conexión no se envía nada (nunca se encola ni se reintenta solo)
@@ -314,6 +314,40 @@ async function apiPost(
 
 export async function fetchAllData(opts: FetchOptions = {}): Promise<AllData> {
   return apiGet(opts);
+}
+
+// ─── Importar convocatorias históricas ────────────────────────────────────────
+
+/** Hojas del Excel para la importación (CONTROL DE FATIGA, BBDD PARTIDOS, BBDD FATIGA-CARGA) */
+export async function fetchHistoricSheets(): Promise<import("./historico").HistoricRaw> {
+  if (isOffline()) throw new Error("Sin conexión: no se puede leer el Excel");
+  const url = new URL(getAppsScriptUrl());
+  url.searchParams.set("solo", "historico");
+  const res = await fetch(url.toString(), { cache: "no-store" });
+  if (!res.ok) throw new Error(`Apps Script GET falló: HTTP ${res.status}`);
+  const data = await res.json();
+  if (!data.historico)
+    throw new Error(
+      "El Apps Script publicado es una versión anterior: pega el Code.gs nuevo y publica una nueva versión.",
+    );
+  return data.historico;
+}
+
+export interface HistoricImportResult {
+  convocatorias: { creadas: number; actualizadas: number };
+  sesiones: { creadas: number; actualizadas: number };
+  minutos: { creadas: number; actualizadas: number };
+  borradas: number;
+}
+
+export async function importHistoric(payload: object): Promise<HistoricImportResult> {
+  const res = await apiPost("importar", "historico", payload);
+  return res.resumen as HistoricImportResult;
+}
+
+export async function undoHistoricImport(): Promise<{ convocatorias: number; sesiones: number; minutos: number }> {
+  const res = await apiPost("deshacer", "historico", {});
+  return res.resumen as { convocatorias: number; sesiones: number; minutos: number };
 }
 
 // ─── Notas del cuerpo técnico ─────────────────────────────────────────────────
