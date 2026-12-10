@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import { ChevronDown, Users } from "lucide-react";
 import { getPlayerPhoto } from "@/lib/player-photos";
+import { usePlayerRegistry } from "@/lib/player-registry";
 import { normName } from "@/lib/recovery";
 
 /** Valor especial: ningún jugador seleccionado ([] significa "todos") */
@@ -184,6 +185,7 @@ export function PlayerMultiSelect({ players, value, onChange, compact }: Props) 
 
 function Avatar({ name }: { name: string }) {
   const [failed, setFailed] = useState(false);
+  usePlayerRegistry(); // se vuelve a pintar cuando llega o cambia la foto
   const src = getPlayerPhoto(name);
   if (!src || failed)
     return (

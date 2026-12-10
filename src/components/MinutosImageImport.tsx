@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { formatMinutes, parseMinutesInput } from "@/lib/minutes";
 import { getPlayerPhoto } from "@/lib/player-photos";
+import { usePlayerRegistry } from "@/lib/player-registry";
 import type { StoredSession } from "@/lib/store";
 import {
   clearAliases,
@@ -557,6 +558,7 @@ export function MinutosImageImport({
 
 function MiniPhoto({ name }: { name: string | null }) {
   const [failed, setFailed] = useState(false);
+  usePlayerRegistry(); // se vuelve a pintar cuando llega o cambia la foto
   const src = name ? getPlayerPhoto(name) : "";
   if (!name || !src || failed)
     return <span className="size-6 shrink-0 rounded-full border border-dashed bg-muted/40" />;

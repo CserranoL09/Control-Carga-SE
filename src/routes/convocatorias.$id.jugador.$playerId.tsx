@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { AppLayout } from "@/components/AppLayout";
 import { getPlayerPhoto } from "@/lib/player-photos";
+import { resolvePlayer, usePlayerRegistry } from "@/lib/player-registry";
 import { MetricCard } from "@/components/MetricCard";
 import { players as allPlayers } from "@/lib/mock-data";
 import { getLoadThresholds } from "@/lib/store";
@@ -71,11 +72,14 @@ export default function Page() {
     ?? allPlayers.find((x) => normalize(x.name) === normalize(requested));
   const formName = responses.find((r) => normalize(r.jugador) === normalize(listed?.name ?? requested))?.jugador;
   const playerName = formName ?? listed?.name ?? requested;
+  // Dorsal y posición: primero la ficha de la pestaña Jugadores
+  usePlayerRegistry();
+  const ficha = resolvePlayer(playerName);
   const mockPlayer = playerName
     ? {
         name: playerName,
-        number: listed?.number ?? "—",
-        position: listed?.position ?? "Jugador",
+        number: ficha?.number || listed?.number || "—",
+        position: ficha?.position || listed?.position || "Jugador",
       }
     : undefined;
   const { optimo, moderado } = getLoadThresholds();

@@ -1,5 +1,8 @@
 /**
- * Fotos de jugadores para el informe PDF.
+ * Fotos de jugadores (toda la app y el informe PDF).
+ *
+ * Lo más fácil: subir la foto desde la app (Jugadores → ficha → Cambiar foto). Tiene prioridad
+ * sobre estos archivos.
  *
  * ── CÓMO AÑADIR O CORREGIR FOTOS (desde la web de GitHub) ─────────────────────
  * 1. Sube la foto a la carpeta  src/assets/jugadores/  (png, jpg, jpeg o webp).
@@ -13,12 +16,13 @@
  * ──────────────────────────────────────────────────────────────────────────────
  */
 import { players } from "./mock-data";
+import { getRegistryPhoto, playerNames, resolvePlayer } from "./player-registry";
 
 export const FOTOS_POR_JUGADOR: Record<string, string> = {
   // Ejemplos (quita las dos barras // del principio para activarlos):
   // "DAVID NOVOA": "novoa.png",
   // "PABLO": "pablo-ramirez.png",
-  "ADRIÁN": "rivera.png",
+  ADRIÁN: "rivera.png",
 };
 
 export const ESCUDO_SRC = "/escudo-seleccion.png";
@@ -78,8 +82,29 @@ function byFileName(file: string): PhotoFile | undefined {
   return PHOTOS.find((p) => p.file === file) ?? PHOTOS.find((p) => p.slug === target);
 }
 
-/** URL de la foto del jugador, o "" si no se encuentra (el informe muestra el dorsal o las iniciales). */
+/**
+ * URL de la foto del jugador, o "" si no se encuentra (se muestran el dorsal o las iniciales).
+ * Orden: foto subida desde la app (pestaña Jugadores) → FOTOS_POR_JUGADOR y archivos de
+ * src/assets/jugadores, probando el nombre del Form y después el nombre y alias de su ficha.
+ */
 export function getPlayerPhoto(name: string): string {
+  const fromApp = getRegistryPhoto(name);
+  if (fromApp) return fromApp;
+  const direct = getAssetPhoto(name);
+  if (direct) return direct;
+  const ficha = resolvePlayer(name);
+  if (ficha) {
+    for (const n of playerNames(ficha)) {
+      if (playerSlug(n) === playerSlug(name)) continue;
+      const url = getAssetPhoto(n);
+      if (url) return url;
+    }
+  }
+  return "";
+}
+
+/** Solo las fotos que van con la app (src/assets/jugadores y la lista de arriba) */
+export function getAssetPhoto(name: string): string {
   const slug = playerSlug(name);
 
   const aliasKey = Object.keys(FOTOS_POR_JUGADOR).find((k) => playerSlug(k) === slug);

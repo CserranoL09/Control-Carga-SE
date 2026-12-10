@@ -9,6 +9,7 @@ import { initPwa } from "@/lib/pwa";
 import IndexRoute from "./routes/index";
 import AjustesRoute from "./routes/ajustes";
 import JugadoresRoute from "./routes/jugadores";
+import JugadorFichaRoute from "./routes/jugadores.$id";
 import PortalRoute from "./routes/portal";
 import ConvocatoriasIdIndexRoute from "./routes/convocatorias.$id.index";
 import ConvocatoriasIdJugadorPlayerIdRoute from "./routes/convocatorias.$id.jugador.$playerId";
@@ -25,6 +26,10 @@ const router = createBrowserRouter([
   {
     path: "/jugadores",
     element: <JugadoresRoute />,
+  },
+  {
+    path: "/jugadores/:id",
+    element: <JugadorFichaRoute />,
   },
   {
     path: "/portal",

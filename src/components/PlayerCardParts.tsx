@@ -3,9 +3,11 @@
  */
 import { useState } from "react";
 import { getPlayerPhoto } from "@/lib/player-photos";
+import { usePlayerRegistry } from "@/lib/player-registry";
 
 /** Foto pequeña en la tarjeta: permite ver de un vistazo qué jugadores no tienen foto. */
 export function CardAvatar({ name }: { name: string }) {
+  usePlayerRegistry(); // se vuelve a pintar cuando llega o cambia la foto
   const src = getPlayerPhoto(name);
   const [failed, setFailed] = useState(false);
   const initials = name

@@ -28,7 +28,7 @@ function readCollapsed(): boolean {
 
 const nav = [
   { to: "/", label: "Convocatorias", icon: CalendarDays },
-  // { to: "/jugadores", label: "Jugadores", icon: Users },
+  { to: "/jugadores", label: "Jugadores", icon: Users },
   // { to: "/portal", label: "Portal Jugador", icon: Smartphone },
   { to: "/ajustes", label: "Ajustes", icon: Settings },
 ];
